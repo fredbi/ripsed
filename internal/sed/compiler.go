@@ -1,9 +1,8 @@
 package sed
 
 import (
-	"bytes"
 	"fmt"
-	"regexp"
+	"github.com/coregx/coregex"
 	"strconv"
 	"strings"
 	"unicode"
@@ -259,7 +258,7 @@ func (c *compiler) parseRegexAddress() (*Address, error) {
 		return nil, fmt.Errorf("regex address: %w", err)
 	}
 
-	re, err := regexp.Compile(pattern)
+	re, err := coregex.Compile(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("invalid regex %q: %w", pattern, err)
 	}
@@ -332,7 +331,7 @@ doneFlags:
 	if flags.CaseInsensitive {
 		rePattern = "(?i)" + rePattern
 	}
-	re, err := regexp.Compile(rePattern)
+	re, err := coregex.Compile(rePattern)
 	if err != nil {
 		return fmt.Errorf("s: invalid pattern %q: %w", patternStr, err)
 	}
@@ -351,7 +350,7 @@ doneFlags:
 
 	// Detect literal fast-path: no regex metacharacters in pattern,
 	// no backreferences in replacement, and no case-insensitive flag.
-	if !flags.CaseInsensitive && !hasRegexMeta(patternStr) && !bytes.Contains(goReplacement, []byte("${")) {
+	if !flags.CaseInsensitive && !hasRegexMeta(patternStr) && !hasBackref(goReplacement) {
 		cmd.Subst.IsLiteral = true
 		cmd.Subst.LiteralPattern = []byte(patternStr)
 	}
@@ -364,8 +363,18 @@ func hasRegexMeta(s string) bool {
 	return strings.ContainsAny(s, `.[]{}()*+?^\|$`)
 }
 
+// hasBackref reports whether a replacement template contains backreferences ($0-$9).
+func hasBackref(repl []byte) bool {
+	for i := 0; i < len(repl)-1; i++ {
+		if repl[i] == '$' && repl[i+1] >= '0' && repl[i+1] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
 // convertReplacement converts sed replacement syntax to Go regexp replacement syntax.
-// \1-\9 → ${1}-${9}, & → ${0}
+// \1-\9 → $1-$9, & → $0
 func convertReplacement(s string) []byte {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -374,9 +383,8 @@ func convertReplacement(s string) []byte {
 		if s[i] == '\\' && i+1 < len(s) {
 			next := s[i+1]
 			if next >= '1' && next <= '9' {
-				b.WriteString("${")
+				b.WriteByte('$')
 				b.WriteByte(next)
-				b.WriteString("}")
 				i++
 				continue
 			}
@@ -408,7 +416,7 @@ func convertReplacement(s string) []byte {
 			continue
 		}
 		if s[i] == '&' {
-			b.WriteString("${0}")
+			b.WriteString("$0")
 			continue
 		}
 		b.WriteByte(s[i])

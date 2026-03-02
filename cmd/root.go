@@ -47,7 +47,7 @@ func Run() int {
 
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: ripsed [options] [script] [file...]\n\n")
-		fmt.Fprintf(os.Stderr, "A stream editor inspired by GNU sed, built with Go's RE2 regexp engine.\n\n")
+		fmt.Fprintf(os.Stderr, "A stream editor inspired by GNU sed, powered by coregex (SIMD-accelerated RE2).\n\n")
 		fmt.Fprintf(os.Stderr, "Options:\n")
 		flag.PrintDefaults()
 	}

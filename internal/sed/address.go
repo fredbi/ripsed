@@ -1,6 +1,6 @@
 package sed
 
-import "regexp"
+import "github.com/coregx/coregex"
 
 // AddrType identifies the kind of address.
 type AddrType int
@@ -17,7 +17,7 @@ const (
 type Address struct {
 	Type  AddrType
 	Line  int            // for AddrLine
-	Regex *regexp.Regexp // for AddrRegex
+	Regex *coregex.Regexp // for AddrRegex
 	First int            // for AddrStep: starting line
 	Step  int            // for AddrStep: step interval
 }

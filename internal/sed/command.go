@@ -1,6 +1,6 @@
 package sed
 
-import "regexp"
+import "github.com/coregx/coregex"
 
 // CommandType identifies the sed command.
 type CommandType int
@@ -52,7 +52,7 @@ type SubstFlags struct {
 
 // SubstArgs holds parsed arguments for the s command.
 type SubstArgs struct {
-	Pattern        *regexp.Regexp
+	Pattern        *coregex.Regexp
 	PatternStr     string // original pattern string (for error messages)
 	Replacement    []byte // replacement template (with \1 etc. already converted to Go style)
 	ReplacementStr string // original sed replacement (for display)
