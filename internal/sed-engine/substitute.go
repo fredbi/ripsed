@@ -1,6 +1,9 @@
 package engine
 
-import "bytes"
+import (
+	"bytes"
+	"slices"
+)
 
 // doSubstitute performs the s command on the engine's pattern space.
 // Returns true if a substitution was made.
@@ -50,11 +53,11 @@ func (e *Engine) doSubstitute(cmd *Command) bool {
 	matched := ps[matchStart:matchEnd]
 	replacement := sa.Pattern.ReplaceAll(matched, sa.Replacement)
 
-	result := make([]byte, 0, matchStart+len(replacement)+len(ps)-matchEnd)
-	result = append(result, ps[:matchStart]...)
-	result = append(result, replacement...)
-	result = append(result, ps[matchEnd:]...)
-	e.patternSpace = result
+	e.scratch = slices.Grow(e.scratch[:0], matchStart+len(replacement)+len(ps)-matchEnd)
+	e.scratch = append(e.scratch, ps[:matchStart]...)
+	e.scratch = append(e.scratch, replacement...)
+	e.scratch = append(e.scratch, ps[matchEnd:]...)
+	e.patternSpace, e.scratch = e.scratch, e.patternSpace
 
 	return true
 }
@@ -88,11 +91,11 @@ func (e *Engine) doSubstituteLiteral(sa *SubstArgs, ps []byte) bool {
 		if idx < 0 {
 			return false
 		}
-		result := make([]byte, 0, len(ps)-len(pat)+len(repl))
-		result = append(result, ps[:idx]...)
-		result = append(result, repl...)
-		result = append(result, ps[idx+len(pat):]...)
-		e.patternSpace = result
+		e.scratch = slices.Grow(e.scratch[:0], len(ps)-len(pat)+len(repl))
+		e.scratch = append(e.scratch, ps[:idx]...)
+		e.scratch = append(e.scratch, repl...)
+		e.scratch = append(e.scratch, ps[idx+len(pat):]...)
+		e.patternSpace, e.scratch = e.scratch, e.patternSpace
 		return true
 	}
 
@@ -105,11 +108,11 @@ func (e *Engine) doSubstituteLiteral(sa *SubstArgs, ps []byte) bool {
 		}
 		if i == nth {
 			pos := off + idx
-			result := make([]byte, 0, len(ps)-len(pat)+len(repl))
-			result = append(result, ps[:pos]...)
-			result = append(result, repl...)
-			result = append(result, ps[pos+len(pat):]...)
-			e.patternSpace = result
+			e.scratch = slices.Grow(e.scratch[:0], len(ps)-len(pat)+len(repl))
+			e.scratch = append(e.scratch, ps[:pos]...)
+			e.scratch = append(e.scratch, repl...)
+			e.scratch = append(e.scratch, ps[pos+len(pat):]...)
+			e.patternSpace, e.scratch = e.scratch, e.patternSpace
 			return true
 		}
 		off += idx + len(pat)

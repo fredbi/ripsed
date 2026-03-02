@@ -1,6 +1,9 @@
 package engine
 
-import "unicode/utf8"
+import (
+	"slices"
+	"unicode/utf8"
+)
 
 // doTransliterate performs the y command on the engine's pattern space.
 func (e *Engine) doTransliterate(cmd *Command) {
@@ -22,18 +25,18 @@ func (e *Engine) doTransliterate(cmd *Command) {
 		return
 	}
 
-	result := make([]byte, 0, len(ps))
+	e.scratch = slices.Grow(e.scratch[:0], len(ps))
 
 	i = 0
 	for i < len(ps) {
 		r, size := utf8.DecodeRune(ps[i:])
 		if to, ok := ta.runeMap[r]; ok {
-			result = utf8.AppendRune(result, to)
+			e.scratch = utf8.AppendRune(e.scratch, to)
 		} else {
-			result = utf8.AppendRune(result, r)
+			e.scratch = utf8.AppendRune(e.scratch, r)
 		}
 		i += size
 	}
 
-	e.patternSpace = result
+	e.patternSpace, e.scratch = e.scratch, e.patternSpace
 }

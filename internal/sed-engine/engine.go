@@ -115,6 +115,7 @@ type Engine struct {
 	bufOut       *bufio.Writer // buffered wrapper around output
 	noAutoPrint  bool
 	patternSpace []byte
+	scratch      []byte // reusable buffer for substitution/transliteration results
 	holdSpace    []byte
 	lineNumber   int
 	lastLine     bool
