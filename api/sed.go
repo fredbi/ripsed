@@ -26,39 +26,74 @@ func Quiet() Option {
 	return func(o *options) { o.quiet = true }
 }
 
-// Explain compiles a sed script and writes an annotated, commented version to output.
-func Explain(script string, output io.Writer) error {
-	prog, err := sed.Compile(script)
-	if err != nil {
-		return err
-	}
-
-	return sed.Explain(prog, output)
+// Engine holds a compiled sed program and can execute it.
+type Engine struct {
+	prog *sed.Program
 }
 
-// Run compiles and executes a sed script, reading from input and writing to output.
+// Parse compiles a sed script into an Engine.
+func Parse(script string) (*Engine, error) {
+	prog, err := sed.Compile(script)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Engine{prog: prog}, nil
+}
+
+// MustParse compiles a sed script into an Engine, panicking on error.
+func MustParse(script string) *Engine {
+	e, err := Parse(script)
+	if err != nil {
+		panic(fmt.Sprintf("api.MustParse: %v", err))
+	}
+
+	return e
+}
+
+// Run executes the compiled program, reading from input and writing to output.
 // The #n directive in the script is honored (enables quiet mode).
-func Run(script string, input io.Reader, output io.Writer, opts ...Option) error {
+func (e *Engine) Run(input io.Reader, output io.Writer, opts ...Option) error {
 	var o options
 	for _, fn := range opts {
 		fn(&o)
 	}
 
-	prog, err := sed.Compile(script)
-	if err != nil {
+	quiet := o.quiet || e.prog.HashN
+
+	eng := sed.NewEngine(e.prog, output, quiet)
+	if err := eng.Run([]io.Reader{input}); err != nil {
 		return err
 	}
 
-	quiet := o.quiet || prog.HashN
-
-	engine := sed.NewEngine(prog, output, quiet)
-	if err := engine.Run([]io.Reader{input}); err != nil {
-		return err
-	}
-
-	if code := engine.ExitCode(); code != 0 {
+	if code := eng.ExitCode(); code != 0 {
 		return &ExitError{Code: code}
 	}
 
 	return nil
+}
+
+// Comment writes an annotated, commented version of the compiled script to output.
+func (e *Engine) Comment(output io.Writer) error {
+	return sed.Explain(e.prog, output)
+}
+
+// Run compiles and executes a sed script in one shot, reading from input and writing to output.
+func Run(script string, input io.Reader, output io.Writer, opts ...Option) error {
+	e, err := Parse(script)
+	if err != nil {
+		return err
+	}
+
+	return e.Run(input, output, opts...)
+}
+
+// Comment compiles a sed script and writes an annotated, commented version to output.
+func Comment(script string, output io.Writer) error {
+	e, err := Parse(script)
+	if err != nil {
+		return err
+	}
+
+	return e.Comment(output)
 }

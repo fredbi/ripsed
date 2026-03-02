@@ -139,11 +139,21 @@ err := api.Run(`s/foo/bar/g`, strings.NewReader(input), &out)
 
 Options: `api.Quiet()` suppresses automatic printing (equivalent to `-n`).
 
-### Explain a script
+### Compile once, run many times
+
+```go
+engine, err := api.Parse(`s/foo/bar/g`)
+// or: engine := api.MustParse(`s/foo/bar/g`)
+
+var out bytes.Buffer
+err = engine.Run(strings.NewReader(input), &out)
+```
+
+### Comment a script
 
 ```go
 var out bytes.Buffer
-err := api.Explain(`1!G;h;$!d`, &out)
+err := api.Comment(`1!G;h;$!d`, &out)
 fmt.Print(out.String())
 ```
 
