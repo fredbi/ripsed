@@ -7,34 +7,63 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
+var readerPool = sync.Pool{
+	New: func() any { return bufio.NewReader(nil) },
+}
+
+var writerPool = sync.Pool{
+	New: func() any { return bufio.NewWriter(nil) },
+}
+
 // lineReader provides demand-driven line reading with one-line lookahead.
 type lineReader struct {
-	scanner *bufio.Scanner
+	br      *bufio.Reader
 	current []byte
 	next    []byte
 	hasNext bool
 	lineNum int
 	atEOF   bool
+	err     error
 }
 
 func newLineReader(r io.Reader) *lineReader {
-	lr := &lineReader{
-		scanner: bufio.NewScanner(r),
-	}
+	br := readerPool.Get().(*bufio.Reader)
+	br.Reset(r)
+
+	lr := &lineReader{br: br}
 	// Prime the lookahead
-	if lr.scanner.Scan() {
-		lr.next = append(lr.next[:0], lr.scanner.Bytes()...)
-		lr.hasNext = true
-	} else {
-		lr.atEOF = true
-	}
+	lr.readNext()
+
 	return lr
 }
 
-// advance shifts next → current and scans one more line.
+// readNext reads one line into lr.next, stripping the trailing newline.
+func (lr *lineReader) readNext() {
+	line, err := lr.br.ReadBytes('\n')
+	if len(line) > 0 {
+		// Strip trailing newline to match previous Scanner behavior
+		if line[len(line)-1] == '\n' {
+			line = line[:len(line)-1]
+		}
+		lr.next = append(lr.next[:0], line...)
+		lr.hasNext = true
+	} else {
+		lr.hasNext = false
+		lr.atEOF = true
+	}
+	if err != nil {
+		if err != io.EOF {
+			lr.err = err
+		}
+		lr.atEOF = true
+	}
+}
+
+// advance shifts next → current and reads one more line.
 // Returns false when there are no more lines to process.
 func (lr *lineReader) advance() bool {
 	if lr.atEOF && !lr.hasNext {
@@ -44,13 +73,11 @@ func (lr *lineReader) advance() bool {
 	lr.current, lr.next = lr.next, lr.current
 	lr.lineNum++
 
-	if lr.scanner.Scan() {
-		lr.next = append(lr.next[:0], lr.scanner.Bytes()...)
-		lr.hasNext = true
+	if !lr.atEOF {
+		lr.readNext()
 	} else {
 		lr.next = lr.next[:0]
 		lr.hasNext = false
-		lr.atEOF = true
 	}
 
 	return true
@@ -59,6 +86,15 @@ func (lr *lineReader) advance() bool {
 // isLastLine returns true if there are no more lines after the current one.
 func (lr *lineReader) isLastLine() bool {
 	return !lr.hasNext
+}
+
+// release returns the bufio.Reader to the pool.
+func (lr *lineReader) release() {
+	if lr.br != nil {
+		lr.br.Reset(nil)
+		readerPool.Put(lr.br)
+		lr.br = nil
+	}
 }
 
 // Engine executes a compiled sed program.
@@ -94,7 +130,8 @@ type readFileHandle struct {
 
 // NewEngine creates a new execution engine.
 func NewEngine(prog *Program, output io.Writer, noAutoPrint bool) *Engine {
-	bw := bufio.NewWriter(output)
+	bw := writerPool.Get().(*bufio.Writer)
+	bw.Reset(output)
 
 	return &Engine{
 		program:     prog,
@@ -147,13 +184,20 @@ func (e *Engine) Run(readers []io.Reader) error {
 		e.flushAppendQueue()
 	}
 
-	if err := e.lr.scanner.Err(); err != nil {
-		fmt.Fprintf(os.Stderr, "ripsed: reading input: %v\n", err)
+	if e.lr.err != nil {
+		fmt.Fprintf(os.Stderr, "ripsed: reading input: %v\n", e.lr.err)
 	}
 
+	e.lr.release()
 	e.closeFiles()
 
-	return e.bufOut.Flush()
+	err := e.bufOut.Flush()
+
+	e.bufOut.Reset(nil)
+	writerPool.Put(e.bufOut)
+	e.bufOut = nil
+
+	return err
 }
 
 // ExitCode returns the exit code set by q/Q commands.
