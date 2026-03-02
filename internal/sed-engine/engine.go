@@ -43,9 +43,20 @@ func newLineReader(r io.Reader) *lineReader {
 
 // readNext reads one line into lr.next, stripping the trailing newline.
 func (lr *lineReader) readNext() {
-	line, err := lr.br.ReadBytes('\n')
-	if len(line) > 0 {
-		// Strip trailing newline to match previous Scanner behavior
+	line, err := lr.br.ReadSlice('\n')
+	if err == bufio.ErrBufferFull {
+		// Line exceeds buffer: accumulate the full line
+		lr.next = append(lr.next[:0], line...)
+		for err == bufio.ErrBufferFull {
+			line, err = lr.br.ReadSlice('\n')
+			lr.next = append(lr.next, line...)
+		}
+		if len(lr.next) > 0 && lr.next[len(lr.next)-1] == '\n' {
+			lr.next = lr.next[:len(lr.next)-1]
+		}
+		lr.hasNext = true
+	} else if len(line) > 0 {
+		// Strip trailing newline
 		if line[len(line)-1] == '\n' {
 			line = line[:len(line)-1]
 		}
