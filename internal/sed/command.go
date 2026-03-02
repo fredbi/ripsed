@@ -52,16 +52,31 @@ type SubstFlags struct {
 
 // SubstArgs holds parsed arguments for the s command.
 type SubstArgs struct {
-	Pattern     *regexp.Regexp
-	PatternStr  string // original pattern string (for error messages)
-	Replacement string // replacement template (with \1 etc. already converted to Go style)
-	Flags       SubstFlags
+	Pattern        *regexp.Regexp
+	PatternStr     string // original pattern string (for error messages)
+	Replacement    string // replacement template (with \1 etc. already converted to Go style)
+	ReplacementStr string // original sed replacement (for display)
+	Flags          SubstFlags
+
+	IsLiteral      bool   // true when pattern + replacement are both literal (no regex/backrefs)
+	LiteralPattern string // plain pattern for string ops (only valid when IsLiteral)
 }
 
 // TranslitArgs holds parsed arguments for the y command.
 type TranslitArgs struct {
 	From []rune
 	To   []rune
+
+	// Precomputed lookup. Built once by Init().
+	runeMap map[rune]rune // all mappings
+}
+
+// Init precomputes the lookup table. Must be called after From/To are set.
+func (ta *TranslitArgs) Init() {
+	ta.runeMap = make(map[rune]rune, len(ta.From))
+	for i, from := range ta.From {
+		ta.runeMap[from] = ta.To[i]
+	}
 }
 
 // Command is a single compiled sed command.

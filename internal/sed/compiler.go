@@ -94,7 +94,17 @@ func (c *compiler) compileOneCommand() error {
 	}
 
 	ch := c.input[c.pos]
-	c.pos++
+
+	// Try long-form command name when current char is a lowercase letter
+	// followed by another word character (e.g. "delete", "subst", "tr").
+	if ch >= 'a' && ch <= 'z' {
+		if resolved, ok := c.tryLongCommand(); ok {
+			ch = resolved
+		}
+		// tryLongCommand always advances pos (past the word or past the first char)
+	} else {
+		c.pos++
+	}
 
 	cmd := Command{
 		Addr1:   addr1,
@@ -331,13 +341,26 @@ doneFlags:
 
 	cmd.Type = CmdSubstitute
 	cmd.Subst = &SubstArgs{
-		Pattern:     re,
-		PatternStr:  patternStr,
-		Replacement: goReplacement,
-		Flags:       flags,
+		Pattern:        re,
+		PatternStr:     patternStr,
+		Replacement:    goReplacement,
+		ReplacementStr: replacement,
+		Flags:          flags,
+	}
+
+	// Detect literal fast-path: no regex metacharacters in pattern,
+	// no backreferences in replacement, and no case-insensitive flag.
+	if !flags.CaseInsensitive && !hasRegexMeta(patternStr) && !strings.Contains(goReplacement, "${") {
+		cmd.Subst.IsLiteral = true
+		cmd.Subst.LiteralPattern = patternStr
 	}
 
 	return nil
+}
+
+// hasRegexMeta reports whether s contains any RE2 metacharacters.
+func hasRegexMeta(s string) bool {
+	return strings.ContainsAny(s, `.[]{}()*+?^\|$`)
 }
 
 // convertReplacement converts sed replacement syntax to Go regexp replacement syntax.
@@ -423,6 +446,7 @@ func (c *compiler) parseTransliterate(cmd *Command) error {
 		From: fromRunes,
 		To:   toRunes,
 	}
+	cmd.Translit.Init()
 
 	return nil
 }
@@ -546,6 +570,140 @@ func (c *compiler) parseFilename() string {
 		c.pos++
 	}
 	return strings.TrimSpace(c.input[start:c.pos])
+}
+
+// longCommands maps long-form command names (and aliases) to their
+// single-char sed equivalents. Only lowercase+underscore words are matched.
+//
+// When a long-form name conflicts with a short command followed by a label
+// (e.g. "tr" could mean t+label "r"), the long form wins. Use a space to
+// disambiguate: "t r" branches to label "r".
+var longCommands = map[string]byte{
+	// s — substitute
+	"substitute": 's',
+	"subst":      's',
+	"sub":        's',
+
+	// y — transliterate
+	"transliterate": 'y',
+	"translit":      'y',
+	"tr":            'y',
+
+	// d — delete pattern space
+	"delete": 'd',
+	"del":    'd',
+
+	// D — delete first line of pattern space
+	"delete_first": 'D',
+
+	// p — print
+	"print": 'p',
+
+	// P — print first line
+	"print_first": 'P',
+
+	// q — quit
+	"quit": 'q',
+
+	// Q — quit without printing
+	"quit_silent": 'Q',
+
+	// a — append text
+	"append": 'a',
+
+	// i — insert text
+	"insert": 'i',
+
+	// c — change text
+	"change": 'c',
+
+	// n — next line
+	"next": 'n',
+
+	// N — next append
+	"next_append": 'N',
+
+	// g — get hold space (overwrite pattern)
+	"get":      'g',
+	"get_hold": 'g',
+
+	// G — get hold space (append to pattern)
+	"get_append":      'G',
+	"get_hold_append": 'G',
+
+	// h — copy pattern to hold space
+	"hold":     'h',
+	"put_hold": 'h',
+
+	// H — append pattern to hold space
+	"hold_append":     'H',
+	"put_hold_append": 'H',
+
+	// x — exchange pattern and hold
+	"exchange": 'x',
+	"xchg":     'x',
+
+	// z — zap (clear pattern space)
+	"zap":   'z',
+	"clear": 'z',
+
+	// b — branch
+	"branch": 'b',
+
+	// t — branch if substitution succeeded
+	"branch_if_sub": 't',
+
+	// T — branch if substitution did NOT succeed
+	"branch_if_not_sub": 'T',
+
+	// : — label definition
+	"label": ':',
+
+	// = — print line number
+	"line_number": '=',
+
+	// l — list (unambiguous print)
+	"list": 'l',
+
+	// r — read file
+	"read":      'r',
+	"read_file": 'r',
+
+	// R — read one line from file
+	"read_line":      'R',
+	"read_file_line": 'R',
+
+	// w — write to file
+	"write":      'w',
+	"write_file": 'w',
+
+	// W — write first line to file
+	"write_first":      'W',
+	"write_file_first": 'W',
+}
+
+// tryLongCommand attempts to read a long-form command name starting at the
+// current position. It always advances pos: past the full word on match,
+// or past just the first character on mismatch (falling back to single-char).
+func (c *compiler) tryLongCommand() (byte, bool) {
+	start := c.pos
+	for c.pos < len(c.input) && isWordChar(c.input[c.pos]) {
+		c.pos++
+	}
+
+	word := c.input[start:c.pos]
+	if ch, ok := longCommands[word]; ok {
+		return ch, true
+	}
+
+	// Not a known long form — rewind, consuming only the first character.
+	c.pos = start + 1
+
+	return 0, false
+}
+
+func isWordChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || b == '_'
 }
 
 func (c *compiler) skipSpaces() {
