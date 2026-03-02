@@ -1,27 +1,39 @@
 package sed
 
-import "strings"
+import "unicode/utf8"
 
 // doTransliterate performs the y command on the engine's pattern space.
 func (e *Engine) doTransliterate(cmd *Command) {
 	ta := cmd.Translit
+	ps := e.patternSpace
 
-	// Build a rune replacement map
-	m := make(map[rune]rune, len(ta.From))
-	for i, from := range ta.From {
-		m[from] = ta.To[i]
-	}
-
-	var b strings.Builder
-	b.Grow(len(e.patternSpace))
-
-	for _, r := range e.patternSpace {
-		if to, ok := m[r]; ok {
-			b.WriteRune(to)
-		} else {
-			b.WriteRune(r)
+	// Quick scan: if no rune needs transliteration, avoid allocating.
+	needsChange := false
+	i := 0
+	for i < len(ps) {
+		r, size := utf8.DecodeRune(ps[i:])
+		if _, ok := ta.runeMap[r]; ok {
+			needsChange = true
+			break
 		}
+		i += size
+	}
+	if !needsChange {
+		return
 	}
 
-	e.patternSpace = b.String()
+	result := make([]byte, 0, len(ps))
+
+	i = 0
+	for i < len(ps) {
+		r, size := utf8.DecodeRune(ps[i:])
+		if to, ok := ta.runeMap[r]; ok {
+			result = utf8.AppendRune(result, to)
+		} else {
+			result = utf8.AppendRune(result, r)
+		}
+		i += size
+	}
+
+	e.patternSpace = result
 }

@@ -23,7 +23,7 @@ type Address struct {
 }
 
 // matchesLine reports whether addr matches at the given line number / last-line state / pattern space.
-func (a *Address) matchesLine(lineNum int, lastLine bool, patternSpace string) bool {
+func (a *Address) matchesLine(lineNum int, lastLine bool, patternSpace []byte) bool {
 	if a == nil {
 		return true
 	}
@@ -36,7 +36,7 @@ func (a *Address) matchesLine(lineNum int, lastLine bool, patternSpace string) b
 	case AddrLast:
 		return lastLine
 	case AddrRegex:
-		return a.Regex.MatchString(patternSpace)
+		return a.Regex.Match(patternSpace)
 	case AddrStep:
 		if a.Step == 0 {
 			return lineNum == a.First

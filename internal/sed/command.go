@@ -54,12 +54,12 @@ type SubstFlags struct {
 type SubstArgs struct {
 	Pattern        *regexp.Regexp
 	PatternStr     string // original pattern string (for error messages)
-	Replacement    string // replacement template (with \1 etc. already converted to Go style)
+	Replacement    []byte // replacement template (with \1 etc. already converted to Go style)
 	ReplacementStr string // original sed replacement (for display)
 	Flags          SubstFlags
 
 	IsLiteral      bool   // true when pattern + replacement are both literal (no regex/backrefs)
-	LiteralPattern string // plain pattern for string ops (only valid when IsLiteral)
+	LiteralPattern []byte // plain pattern for string ops (only valid when IsLiteral)
 }
 
 // TranslitArgs holds parsed arguments for the y command.

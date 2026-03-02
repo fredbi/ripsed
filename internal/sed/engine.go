@@ -2,17 +2,19 @@ package sed
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // lineReader provides demand-driven line reading with one-line lookahead.
 type lineReader struct {
 	scanner *bufio.Scanner
-	current string
-	next    string
+	current []byte
+	next    []byte
 	hasNext bool
 	lineNum int
 	atEOF   bool
@@ -24,7 +26,7 @@ func newLineReader(r io.Reader) *lineReader {
 	}
 	// Prime the lookahead
 	if lr.scanner.Scan() {
-		lr.next = lr.scanner.Text()
+		lr.next = append(lr.next[:0], lr.scanner.Bytes()...)
 		lr.hasNext = true
 	} else {
 		lr.atEOF = true
@@ -39,14 +41,14 @@ func (lr *lineReader) advance() bool {
 		return false
 	}
 
-	lr.current = lr.next
+	lr.current, lr.next = lr.next, lr.current
 	lr.lineNum++
 
 	if lr.scanner.Scan() {
-		lr.next = lr.scanner.Text()
+		lr.next = append(lr.next[:0], lr.scanner.Bytes()...)
 		lr.hasNext = true
 	} else {
-		lr.next = ""
+		lr.next = lr.next[:0]
 		lr.hasNext = false
 		lr.atEOF = true
 	}
@@ -63,12 +65,13 @@ func (lr *lineReader) isLastLine() bool {
 type Engine struct {
 	program      *Program
 	output       io.Writer
+	bufOut       *bufio.Writer // buffered wrapper around output
 	noAutoPrint  bool
-	patternSpace string
-	holdSpace    string
+	patternSpace []byte
+	holdSpace    []byte
 	lineNumber   int
 	lastLine     bool
-	appendQueue  []string
+	appendQueue  [][]byte
 	substituted  bool // for t/T commands
 	exitCode     int
 	quit         bool
@@ -91,9 +94,12 @@ type readFileHandle struct {
 
 // NewEngine creates a new execution engine.
 func NewEngine(prog *Program, output io.Writer, noAutoPrint bool) *Engine {
+	bw := bufio.NewWriter(output)
+
 	return &Engine{
 		program:     prog,
 		output:      output,
+		bufOut:      bw,
 		noAutoPrint: noAutoPrint,
 		writeFiles:  make(map[string]*os.File),
 		readFiles:   make(map[string]*readFileHandle),
@@ -122,7 +128,7 @@ func (e *Engine) Run(readers []io.Reader) error {
 	for e.lr.advance() {
 		e.lineNumber = e.lr.lineNum
 		e.lastLine = e.lr.isLastLine()
-		e.patternSpace = e.lr.current
+		e.patternSpace = append(e.patternSpace[:0], e.lr.current...)
 		e.appendQueue = e.appendQueue[:0]
 
 		action := e.executeCycle()
@@ -147,7 +153,7 @@ func (e *Engine) Run(readers []io.Reader) error {
 
 	e.closeFiles()
 
-	return nil
+	return e.bufOut.Flush()
 }
 
 // ExitCode returns the exit code set by q/Q commands.
@@ -203,7 +209,7 @@ func (e *Engine) executeCycle() cycleAction {
 		case execDelete:
 			return actionRestart
 		case execDeleteFirstLine:
-			idx := strings.Index(e.patternSpace, "\n")
+			idx := bytes.IndexByte(e.patternSpace, '\n')
 			if idx >= 0 {
 				e.patternSpace = e.patternSpace[idx+1:]
 				return e.executeCycle() // restart with remaining
@@ -221,7 +227,7 @@ func (e *Engine) executeCycle() cycleAction {
 				e.quit = true
 				return actionRestart
 			}
-			e.patternSpace = e.lr.current
+			e.patternSpace = append(e.patternSpace[:0], e.lr.current...)
 			e.lineNumber = e.lr.lineNum
 			e.lastLine = e.lr.isLastLine()
 			// Continue executing remaining commands on the new line
@@ -235,7 +241,8 @@ func (e *Engine) executeCycle() cycleAction {
 				e.quit = true
 				return actionRestart
 			}
-			e.patternSpace = e.patternSpace + "\n" + e.lr.current
+			e.patternSpace = append(e.patternSpace, '\n')
+			e.patternSpace = append(e.patternSpace, e.lr.current...)
 			e.lineNumber = e.lr.lineNum
 			e.lastLine = e.lr.isLastLine()
 			// Continue executing remaining commands
@@ -292,7 +299,7 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 
 	case CmdPrintFirstLine:
 		line := e.patternSpace
-		if idx := strings.Index(line, "\n"); idx >= 0 {
+		if idx := bytes.IndexByte(line, '\n'); idx >= 0 {
 			line = line[:idx]
 		}
 		e.outputLine(line)
@@ -309,10 +316,10 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 		return execResult{action: execQuitNoprint}
 
 	case CmdAppendText:
-		e.appendQueue = append(e.appendQueue, cmd.Text)
+		e.appendQueue = append(e.appendQueue, []byte(cmd.Text))
 
 	case CmdInsertText:
-		e.outputLine(cmd.Text)
+		e.outputLineStr(cmd.Text)
 
 	case CmdChangeText:
 		// For ranges: suppress output during active range, emit text once when range closes
@@ -321,7 +328,7 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 			return execResult{action: execDelete}
 		}
 		// Single address, or last line of range (rangeActive is false after addr2 matched)
-		e.outputLine(cmd.Text)
+		e.outputLineStr(cmd.Text)
 		return execResult{action: execDelete}
 
 	case CmdNext:
@@ -331,22 +338,24 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 		return execResult{action: execNextAppend}
 
 	case CmdGetHold:
-		e.patternSpace = e.holdSpace
+		e.patternSpace = append(e.patternSpace[:0], e.holdSpace...)
 
 	case CmdGetHoldAppend:
-		e.patternSpace = e.patternSpace + "\n" + e.holdSpace
+		e.patternSpace = append(e.patternSpace, '\n')
+		e.patternSpace = append(e.patternSpace, e.holdSpace...)
 
 	case CmdPutHold:
-		e.holdSpace = e.patternSpace
+		e.holdSpace = append(e.holdSpace[:0], e.patternSpace...)
 
 	case CmdPutHoldAppend:
-		e.holdSpace = e.holdSpace + "\n" + e.patternSpace
+		e.holdSpace = append(e.holdSpace, '\n')
+		e.holdSpace = append(e.holdSpace, e.patternSpace...)
 
 	case CmdExchange:
 		e.patternSpace, e.holdSpace = e.holdSpace, e.patternSpace
 
 	case CmdZap:
-		e.patternSpace = ""
+		e.patternSpace = e.patternSpace[:0]
 
 	case CmdBranch:
 		return execResult{action: execJump, jumpTarget: cmd.JumpTarget}
@@ -364,7 +373,7 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 		}
 
 	case CmdPrintLineNum:
-		fmt.Fprintf(e.output, "%d\n", e.lineNumber)
+		fmt.Fprintf(e.bufOut, "%d\n", e.lineNumber)
 
 	case CmdList:
 		e.listPatternSpace()
@@ -374,7 +383,7 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ripsed: %v\n", err)
 		} else {
-			e.appendQueue = append(e.appendQueue, string(data))
+			e.appendQueue = append(e.appendQueue, data)
 		}
 
 	case CmdReadFileLine:
@@ -388,7 +397,7 @@ func (e *Engine) executeCommand(cmd *Command) execResult {
 
 	case CmdWriteFirstLine:
 		line := e.patternSpace
-		if idx := strings.Index(line, "\n"); idx >= 0 {
+		if idx := bytes.IndexByte(line, '\n'); idx >= 0 {
 			line = line[:idx]
 		}
 		e.writeToFile(cmd.Filename, line)
@@ -450,25 +459,34 @@ func (e *Engine) rawAddressMatch(cmd *Command) bool {
 	return true // we're in the middle of the range
 }
 
-func (e *Engine) outputLine(s string) {
-	fmt.Fprintln(e.output, s)
+func (e *Engine) outputLine(s []byte) {
+	e.bufOut.Write(s)
+	e.bufOut.WriteByte('\n')
+}
+
+func (e *Engine) outputLineStr(s string) {
+	io.WriteString(e.bufOut, s)
+	e.bufOut.WriteByte('\n')
 }
 
 func (e *Engine) flushAppendQueue() {
 	for _, text := range e.appendQueue {
 		// Append queue items from 'a' command need a newline,
 		// but items from 'r' might already have trailing newline
-		if strings.HasSuffix(text, "\n") {
-			fmt.Fprint(e.output, text)
+		if len(text) > 0 && text[len(text)-1] == '\n' {
+			e.bufOut.Write(text)
 		} else {
-			fmt.Fprintln(e.output, text)
+			e.bufOut.Write(text)
+			e.bufOut.WriteByte('\n')
 		}
 	}
 }
 
 func (e *Engine) listPatternSpace() {
 	var b strings.Builder
-	for _, r := range e.patternSpace {
+	i := 0
+	for i < len(e.patternSpace) {
+		r, size := utf8.DecodeRune(e.patternSpace[i:])
 		switch {
 		case r == '\\':
 			b.WriteString("\\\\")
@@ -489,12 +507,14 @@ func (e *Engine) listPatternSpace() {
 		default:
 			b.WriteRune(r)
 		}
+		i += size
 	}
 	b.WriteString("$")
-	fmt.Fprintln(e.output, b.String())
+	io.WriteString(e.bufOut, b.String())
+	e.bufOut.WriteByte('\n')
 }
 
-func (e *Engine) writeToFile(filename, content string) {
+func (e *Engine) writeToFile(filename string, content []byte) {
 	f, ok := e.writeFiles[filename]
 	if !ok {
 		var err error
@@ -505,16 +525,17 @@ func (e *Engine) writeToFile(filename, content string) {
 		}
 		e.writeFiles[filename] = f
 	}
-	fmt.Fprintln(f, content)
+	f.Write(content)
+	f.Write([]byte{'\n'})
 }
 
-func (e *Engine) readOneLine(filename string) (string, bool) {
+func (e *Engine) readOneLine(filename string) ([]byte, bool) {
 	h, ok := e.readFiles[filename]
 	if !ok {
 		f, err := os.Open(filename)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "ripsed: %v\n", err)
-			return "", false
+			return nil, false
 		}
 		h = &readFileHandle{
 			file:    f,
@@ -523,9 +544,9 @@ func (e *Engine) readOneLine(filename string) (string, bool) {
 		e.readFiles[filename] = h
 	}
 	if h.scanner.Scan() {
-		return h.scanner.Text(), true
+		return append([]byte(nil), h.scanner.Bytes()...), true
 	}
-	return "", false
+	return nil, false
 }
 
 func (e *Engine) closeFiles() {

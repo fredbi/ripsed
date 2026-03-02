@@ -1,6 +1,6 @@
 package sed
 
-import "strings"
+import "bytes"
 
 // doSubstitute performs the s command on the engine's pattern space.
 // Returns true if a substitution was made.
@@ -14,12 +14,12 @@ func (e *Engine) doSubstitute(cmd *Command) bool {
 	}
 
 	if sa.Flags.Global {
-		// Quick check: skip ReplaceAllString entirely if no match.
-		if !sa.Pattern.MatchString(ps) {
+		// Quick check: skip ReplaceAll entirely if no match.
+		if !sa.Pattern.Match(ps) {
 			return false
 		}
-		result := sa.Pattern.ReplaceAllString(ps, sa.Replacement)
-		if result == ps {
+		result := sa.Pattern.ReplaceAll(ps, sa.Replacement)
+		if bytes.Equal(result, ps) {
 			return false
 		}
 		e.patternSpace = result
@@ -27,7 +27,7 @@ func (e *Engine) doSubstitute(cmd *Command) bool {
 	}
 
 	// Non-global: need to find all match positions to select the nth.
-	locs := sa.Pattern.FindAllStringSubmatchIndex(ps, -1)
+	locs := sa.Pattern.FindAllSubmatchIndex(ps, -1)
 	if len(locs) == 0 {
 		return false
 	}
@@ -48,30 +48,29 @@ func (e *Engine) doSubstitute(cmd *Command) bool {
 
 	// Build replacement for this specific match
 	matched := ps[matchStart:matchEnd]
-	replacement := sa.Pattern.ReplaceAllString(matched, sa.Replacement)
+	replacement := sa.Pattern.ReplaceAll(matched, sa.Replacement)
 
-	var b strings.Builder
-	b.Grow(matchStart + len(replacement) + len(ps) - matchEnd)
-	b.WriteString(ps[:matchStart])
-	b.WriteString(replacement)
-	b.WriteString(ps[matchEnd:])
-	e.patternSpace = b.String()
+	result := make([]byte, 0, matchStart+len(replacement)+len(ps)-matchEnd)
+	result = append(result, ps[:matchStart]...)
+	result = append(result, replacement...)
+	result = append(result, ps[matchEnd:]...)
+	e.patternSpace = result
 
 	return true
 }
 
-// doSubstituteLiteral handles substitution using string operations only.
+// doSubstituteLiteral handles substitution using byte operations only.
 // Called when both pattern and replacement are literal (no regex, no backrefs).
-func (e *Engine) doSubstituteLiteral(sa *SubstArgs, ps string) bool {
+func (e *Engine) doSubstituteLiteral(sa *SubstArgs, ps []byte) bool {
 	pat := sa.LiteralPattern
 	repl := sa.Replacement
 
 	if sa.Flags.Global {
-		if !strings.Contains(ps, pat) {
+		if !bytes.Contains(ps, pat) {
 			return false
 		}
-		result := strings.ReplaceAll(ps, pat, repl)
-		if result == ps {
+		result := bytes.ReplaceAll(ps, pat, repl)
+		if bytes.Equal(result, ps) {
 			return false
 		}
 		e.patternSpace = result
@@ -85,34 +84,32 @@ func (e *Engine) doSubstituteLiteral(sa *SubstArgs, ps string) bool {
 
 	if nth == 1 {
 		// Common case: replace first occurrence.
-		idx := strings.Index(ps, pat)
+		idx := bytes.Index(ps, pat)
 		if idx < 0 {
 			return false
 		}
-		var b strings.Builder
-		b.Grow(len(ps) - len(pat) + len(repl))
-		b.WriteString(ps[:idx])
-		b.WriteString(repl)
-		b.WriteString(ps[idx+len(pat):])
-		e.patternSpace = b.String()
+		result := make([]byte, 0, len(ps)-len(pat)+len(repl))
+		result = append(result, ps[:idx]...)
+		result = append(result, repl...)
+		result = append(result, ps[idx+len(pat):]...)
+		e.patternSpace = result
 		return true
 	}
 
 	// Nth occurrence: walk through matches.
 	off := 0
 	for i := 1; i <= nth; i++ {
-		idx := strings.Index(ps[off:], pat)
+		idx := bytes.Index(ps[off:], pat)
 		if idx < 0 {
 			return false
 		}
 		if i == nth {
 			pos := off + idx
-			var b strings.Builder
-			b.Grow(len(ps) - len(pat) + len(repl))
-			b.WriteString(ps[:pos])
-			b.WriteString(repl)
-			b.WriteString(ps[pos+len(pat):])
-			e.patternSpace = b.String()
+			result := make([]byte, 0, len(ps)-len(pat)+len(repl))
+			result = append(result, ps[:pos]...)
+			result = append(result, repl...)
+			result = append(result, ps[pos+len(pat):]...)
+			e.patternSpace = result
 			return true
 		}
 		off += idx + len(pat)

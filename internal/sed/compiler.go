@@ -1,6 +1,7 @@
 package sed
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -350,9 +351,9 @@ doneFlags:
 
 	// Detect literal fast-path: no regex metacharacters in pattern,
 	// no backreferences in replacement, and no case-insensitive flag.
-	if !flags.CaseInsensitive && !hasRegexMeta(patternStr) && !strings.Contains(goReplacement, "${") {
+	if !flags.CaseInsensitive && !hasRegexMeta(patternStr) && !bytes.Contains(goReplacement, []byte("${")) {
 		cmd.Subst.IsLiteral = true
-		cmd.Subst.LiteralPattern = patternStr
+		cmd.Subst.LiteralPattern = []byte(patternStr)
 	}
 
 	return nil
@@ -365,7 +366,7 @@ func hasRegexMeta(s string) bool {
 
 // convertReplacement converts sed replacement syntax to Go regexp replacement syntax.
 // \1-\9 → ${1}-${9}, & → ${0}
-func convertReplacement(s string) string {
+func convertReplacement(s string) []byte {
 	var b strings.Builder
 	b.Grow(len(s))
 
@@ -413,7 +414,7 @@ func convertReplacement(s string) string {
 		b.WriteByte(s[i])
 	}
 
-	return b.String()
+	return []byte(b.String())
 }
 
 func (c *compiler) parseTransliterate(cmd *Command) error {
