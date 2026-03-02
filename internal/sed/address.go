@@ -6,12 +6,18 @@ import "github.com/coregx/coregex"
 type AddrType int
 
 const (
-	AddrNone  AddrType = iota
-	AddrLine           // specific line number
-	AddrLast           // $ (last line)
-	AddrRegex          // /pattern/
-	AddrStep           // first~step (e.g. 0~2 matches even lines)
+	AddrNone      AddrType = iota
+	AddrLine               // specific line number
+	AddrLast               // $ (last line)
+	AddrRegex              // /pattern/
+	AddrStep               // first~step (e.g. 0~2 matches even lines)
+	AddrEmptyLine          // ^$ (empty line, fast-path)
 )
+
+// isRegexLike reports whether this address type matches by content (not line number).
+func (t AddrType) isRegexLike() bool {
+	return t == AddrRegex || t == AddrEmptyLine
+}
 
 // Address specifies which lines a command applies to.
 type Address struct {
@@ -37,6 +43,8 @@ func (a *Address) matchesLine(lineNum int, lastLine bool, patternSpace []byte) b
 		return lastLine
 	case AddrRegex:
 		return a.Regex.Match(patternSpace)
+	case AddrEmptyLine:
+		return len(patternSpace) == 0
 	case AddrStep:
 		if a.Step == 0 {
 			return lineNum == a.First

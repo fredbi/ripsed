@@ -84,6 +84,8 @@ func formatAddr(a *Address) string {
 		return "$"
 	case AddrRegex:
 		return "/" + a.Regex.String() + "/"
+	case AddrEmptyLine:
+		return "/^$/"
 	case AddrStep:
 		return fmt.Sprintf("%d~%d", a.First, a.Step)
 	default:

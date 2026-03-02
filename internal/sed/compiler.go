@@ -258,6 +258,11 @@ func (c *compiler) parseRegexAddress() (*Address, error) {
 		return nil, fmt.Errorf("regex address: %w", err)
 	}
 
+	// Fast-path: detect ^$ (empty line match) to avoid regex overhead.
+	if pattern == "^$" {
+		return &Address{Type: AddrEmptyLine}, nil
+	}
+
 	re, err := coregex.Compile(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("invalid regex %q: %w", pattern, err)

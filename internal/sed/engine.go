@@ -431,7 +431,7 @@ func (e *Engine) rawAddressMatch(cmd *Command) bool {
 		// For regex ranges, allow re-activation after closing.
 		// Numeric-only ranges fire once.
 		if cmd.rangeClosed {
-			if cmd.Addr1.Type != AddrRegex && cmd.Addr2.Type != AddrRegex {
+			if !cmd.Addr1.Type.isRegexLike() && !cmd.Addr2.Type.isRegexLike() {
 				return false
 			}
 		}
