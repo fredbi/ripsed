@@ -1,16 +1,15 @@
-package api_test
+package sed_test
 
 import (
 	"bytes"
-	"errors"
 	"strings"
 	"testing"
 
-	"github.com/fredbi/ripsed/api"
+	"github.com/fredbi/ripsed/sed"
 )
 
 func TestParse(t *testing.T) {
-	e, err := api.Parse(`s/hello/world/g`)
+	e, err := sed.Parse(`s/hello/world/g`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,14 +19,14 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseInvalid(t *testing.T) {
-	_, err := api.Parse(`s/unterminated`)
+	_, err := sed.Parse(`s/unterminated`)
 	if err == nil {
 		t.Fatal("expected compile error, got nil")
 	}
 }
 
 func TestMustParse(t *testing.T) {
-	e := api.MustParse(`s/hello/world/g`)
+	e := sed.MustParse(`s/hello/world/g`)
 	if e == nil {
 		t.Fatal("expected non-nil Engine")
 	}
@@ -39,11 +38,11 @@ func TestMustParsePanics(t *testing.T) {
 			t.Fatal("expected panic, got nil")
 		}
 	}()
-	api.MustParse(`s/unterminated`)
+	sed.MustParse(`s/unterminated`)
 }
 
 func TestEngineRun(t *testing.T) {
-	e := api.MustParse(`s/hello/world/`)
+	e := sed.MustParse(`s/hello/world/`)
 
 	var out bytes.Buffer
 	if err := e.Run(strings.NewReader("hello\n"), &out); err != nil {
@@ -55,7 +54,7 @@ func TestEngineRun(t *testing.T) {
 }
 
 func TestEngineRunMultipleTimes(t *testing.T) {
-	e := api.MustParse(`s/a/b/`)
+	e := sed.MustParse(`s/a/b/`)
 
 	for i, tc := range []struct {
 		input, want string
@@ -75,10 +74,10 @@ func TestEngineRunMultipleTimes(t *testing.T) {
 }
 
 func TestEngineRunQuiet(t *testing.T) {
-	e := api.MustParse(`s/a/b/p`)
+	e := sed.MustParse(`s/a/b/p`)
 
 	var out bytes.Buffer
-	if err := e.Run(strings.NewReader("a\nc\n"), &out, api.Quiet()); err != nil {
+	if err := e.Run(strings.NewReader("a\nc\n"), &out, sed.Quiet()); err != nil {
 		t.Fatal(err)
 	}
 	if got := out.String(); got != "b\n" {
@@ -86,11 +85,11 @@ func TestEngineRunQuiet(t *testing.T) {
 	}
 }
 
-func TestEngineComment(t *testing.T) {
-	e := api.MustParse(`s/hello/world/g`)
+func TestEngineExplain(t *testing.T) {
+	e := sed.MustParse(`s/hello/world/g`)
 
 	var out bytes.Buffer
-	if err := e.Comment(&out); err != nil {
+	if err := e.Explain(&out); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
@@ -104,9 +103,9 @@ func TestEngineComment(t *testing.T) {
 
 // Convenience function tests
 
-func TestComment(t *testing.T) {
+func TestExplain(t *testing.T) {
 	var out bytes.Buffer
-	err := api.Comment(`s/hello/world/g`, &out)
+	err := sed.Explain(`s/hello/world/g`, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,9 +115,9 @@ func TestComment(t *testing.T) {
 	}
 }
 
-func TestCommentInvalidScript(t *testing.T) {
+func TestExplainInvalidScript(t *testing.T) {
 	var out bytes.Buffer
-	err := api.Comment(`s/unterminated`, &out)
+	err := sed.Explain(`s/unterminated`, &out)
 	if err == nil {
 		t.Fatal("expected compile error, got nil")
 	}
@@ -126,7 +125,7 @@ func TestCommentInvalidScript(t *testing.T) {
 
 func TestRunSubstitution(t *testing.T) {
 	var out bytes.Buffer
-	err := api.Run(`s/hello/world/`, strings.NewReader("hello\n"), &out)
+	err := sed.Run(`s/hello/world/`, strings.NewReader("hello\n"), &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +136,7 @@ func TestRunSubstitution(t *testing.T) {
 
 func TestRunQuietOption(t *testing.T) {
 	var out bytes.Buffer
-	err := api.Run(`s/a/b/p`, strings.NewReader("a\nc\n"), &out, api.Quiet())
+	err := sed.Run(`s/a/b/p`, strings.NewReader("a\nc\n"), &out, sed.Quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +147,7 @@ func TestRunQuietOption(t *testing.T) {
 
 func TestRunHashN(t *testing.T) {
 	var out bytes.Buffer
-	err := api.Run("#n\ns/a/b/p", strings.NewReader("a\nc\n"), &out)
+	err := sed.Run("#n\ns/a/b/p", strings.NewReader("a\nc\n"), &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,24 +158,32 @@ func TestRunHashN(t *testing.T) {
 
 func TestRunCompileError(t *testing.T) {
 	var out bytes.Buffer
-	err := api.Run(`s/unterminated`, strings.NewReader("x\n"), &out)
+	err := sed.Run(`s/unterminated`, strings.NewReader("x\n"), &out)
 	if err == nil {
 		t.Fatal("expected compile error, got nil")
 	}
 }
 
-func TestRunExitError(t *testing.T) {
-	var out bytes.Buffer
-	err := api.Run(`q 1`, strings.NewReader("hello\n"), &out)
-	if err == nil {
-		t.Fatal("expected ExitError, got nil")
-	}
+func TestRunExitCode(t *testing.T) {
+	e := sed.MustParse(`q 1`)
 
-	var exitErr *api.ExitError
-	if !errors.As(err, &exitErr) {
-		t.Fatalf("expected *ExitError, got %T: %v", err, err)
+	var out bytes.Buffer
+	if err := e.Run(strings.NewReader("hello\n"), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	if exitErr.Code != 1 {
-		t.Errorf("got exit code %d, want 1", exitErr.Code)
+	if code := e.ExitCode(); code != 1 {
+		t.Errorf("got exit code %d, want 1", code)
+	}
+}
+
+func TestRunExitCodeZeroByDefault(t *testing.T) {
+	e := sed.MustParse(`s/a/b/`)
+
+	var out bytes.Buffer
+	if err := e.Run(strings.NewReader("a\n"), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if code := e.ExitCode(); code != 0 {
+		t.Errorf("got exit code %d, want 0", code)
 	}
 }

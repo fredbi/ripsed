@@ -1,4 +1,4 @@
-package sed
+package engine
 
 import "unicode/utf8"
 

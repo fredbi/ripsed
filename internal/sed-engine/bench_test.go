@@ -1,4 +1,4 @@
-package sed_test
+package engine_test
 
 import (
 	"io"
@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/fredbi/ripsed/internal/sed"
+	"github.com/fredbi/ripsed/internal/sed-engine"
 )
 
 var (
@@ -89,7 +89,7 @@ func BenchmarkRipsed(b *testing.B) {
 	input := loadBenchInput(b)
 
 	for _, tc := range benchCases {
-		prog, err := sed.Compile(tc.script)
+		prog, err := engine.Compile(tc.script)
 		if err != nil {
 			b.Fatalf("compile %q: %v", tc.script, err)
 		}
@@ -99,8 +99,8 @@ func BenchmarkRipsed(b *testing.B) {
 			b.ResetTimer()
 
 			for range b.N {
-				engine := sed.NewEngine(prog, io.Discard, false)
-				if err := engine.Run([]io.Reader{strings.NewReader(input)}); err != nil {
+				eng := engine.NewEngine(prog, io.Discard, false)
+				if err := eng.Run([]io.Reader{strings.NewReader(input)}); err != nil {
 					b.Fatal(err)
 				}
 			}

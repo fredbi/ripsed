@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fredbi/ripsed/internal/sed"
+	"github.com/fredbi/ripsed/internal/sed-engine"
 	"golang.org/x/term"
 )
 
@@ -71,7 +71,7 @@ func Run() int {
 		return 1
 	}
 
-	prog, err := sed.Compile(script)
+	prog, err := engine.Compile(script)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ripsed: compile error: %v\n", err)
 		return 1
@@ -135,7 +135,7 @@ func collectScript(expressions, scriptFiles, args []string) (string, []string, e
 	return strings.Join(scripts, "\n"), fileArgs, nil
 }
 
-func runStreaming(prog *sed.Program, fileArgs []string, quiet bool) (int, error) {
+func runStreaming(prog *engine.Program, fileArgs []string, quiet bool) (int, error) {
 	var readers []io.Reader
 
 	if len(fileArgs) == 0 {
@@ -151,16 +151,16 @@ func runStreaming(prog *sed.Program, fileArgs []string, quiet bool) (int, error)
 		}
 	}
 
-	engine := sed.NewEngine(prog, os.Stdout, quiet)
+	eng := engine.NewEngine(prog, os.Stdout, quiet)
 
-	if err := engine.Run(readers); err != nil {
+	if err := eng.Run(readers); err != nil {
 		return 1, err
 	}
 
-	return engine.ExitCode(), nil
+	return eng.ExitCode(), nil
 }
 
-func runInPlace(prog *sed.Program, fileArgs []string, quiet bool, suffix string) error {
+func runInPlace(prog *engine.Program, fileArgs []string, quiet bool, suffix string) error {
 	if len(fileArgs) == 0 {
 		return fmt.Errorf("-i requires at least one file argument")
 	}
@@ -174,7 +174,7 @@ func runInPlace(prog *sed.Program, fileArgs []string, quiet bool, suffix string)
 	return nil
 }
 
-func editInPlace(prog *sed.Program, filename string, quiet bool, suffix string) error {
+func editInPlace(prog *engine.Program, filename string, quiet bool, suffix string) error {
 	// Create temp file in same directory
 	dir := filepath.Dir(filename)
 	tmp, err := os.CreateTemp(dir, ".ripsed-*")
@@ -199,8 +199,8 @@ func editInPlace(prog *sed.Program, filename string, quiet bool, suffix string) 
 	defer input.Close()
 
 	// Run sed on input, writing to temp file
-	engine := sed.NewEngine(prog, tmp, quiet)
-	if err = engine.Run([]io.Reader{input}); err != nil {
+	eng := engine.NewEngine(prog, tmp, quiet)
+	if err = eng.Run([]io.Reader{input}); err != nil {
 		return err
 	}
 

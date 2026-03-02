@@ -1,4 +1,4 @@
-package sed
+package engine
 
 import "github.com/coregx/coregex"
 

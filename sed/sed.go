@@ -1,39 +1,26 @@
-package api
+package sed
 
 import (
 	"fmt"
 	"io"
+	"sync"
 
-	"github.com/fredbi/ripsed/internal/sed"
+	engine "github.com/fredbi/ripsed/internal/sed-engine"
 )
 
-// ExitError is returned when a q/Q command requests a non-zero exit code.
-type ExitError struct{ Code int }
-
-func (e *ExitError) Error() string {
-	return fmt.Sprintf("exit code %d", e.Code)
-}
-
-// Option configures a sed execution.
-type Option func(*options)
-
-type options struct {
-	quiet bool
-}
-
-// Quiet suppresses automatic printing of the pattern space (equivalent to -n).
-func Quiet() Option {
-	return func(o *options) { o.quiet = true }
-}
-
 // Engine holds a compiled sed program and can execute it.
+//
+// An Engine may be used concurrently from multiple goroutines,
+// but callers who need ExitCode must not overlap Run and ExitCode calls.
 type Engine struct {
-	prog *sed.Program
+	mu       sync.Mutex
+	prog     *engine.Program
+	exitCode int
 }
 
 // Parse compiles a sed script into an Engine.
 func Parse(script string) (*Engine, error) {
-	prog, err := sed.Compile(script)
+	prog, err := engine.Compile(script)
 	if err != nil {
 		return nil, err
 	}
@@ -45,14 +32,26 @@ func Parse(script string) (*Engine, error) {
 func MustParse(script string) *Engine {
 	e, err := Parse(script)
 	if err != nil {
-		panic(fmt.Sprintf("api.MustParse: %v", err))
+		panic(fmt.Sprintf("sed.MustParse: %v", err))
 	}
 
 	return e
 }
 
+// ExitCode returns the exit code requested by the last q/Q command,
+// or 0 if no explicit exit code was set. Call this after Run returns.
+func (e *Engine) ExitCode() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.exitCode
+}
+
 // Run executes the compiled program, reading from input and writing to output.
 // The #n directive in the script is honored (enables quiet mode).
+//
+// If the script uses q/Q with a non-zero exit code, Run still returns nil.
+// Use ExitCode to retrieve the value after Run returns.
 func (e *Engine) Run(input io.Reader, output io.Writer, opts ...Option) error {
 	var o options
 	for _, fn := range opts {
@@ -61,21 +60,21 @@ func (e *Engine) Run(input io.Reader, output io.Writer, opts ...Option) error {
 
 	quiet := o.quiet || e.prog.HashN
 
-	eng := sed.NewEngine(e.prog, output, quiet)
+	eng := engine.NewEngine(e.prog, output, quiet)
 	if err := eng.Run([]io.Reader{input}); err != nil {
 		return err
 	}
 
-	if code := eng.ExitCode(); code != 0 {
-		return &ExitError{Code: code}
-	}
+	e.mu.Lock()
+	e.exitCode = eng.ExitCode()
+	e.mu.Unlock()
 
 	return nil
 }
 
-// Comment writes an annotated, commented version of the compiled script to output.
-func (e *Engine) Comment(output io.Writer) error {
-	return sed.Explain(e.prog, output)
+// Explain writes an annotated, commented version of the compiled script to output.
+func (e *Engine) Explain(output io.Writer) error {
+	return engine.Explain(e.prog, output)
 }
 
 // Run compiles and executes a sed script in one shot, reading from input and writing to output.
@@ -88,12 +87,12 @@ func Run(script string, input io.Reader, output io.Writer, opts ...Option) error
 	return e.Run(input, output, opts...)
 }
 
-// Comment compiles a sed script and writes an annotated, commented version to output.
-func Comment(script string, output io.Writer) error {
+// Explain compiles a sed script and writes an annotated, commented version to output.
+func Explain(script string, output io.Writer) error {
 	e, err := Parse(script)
 	if err != nil {
 		return err
 	}
 
-	return e.Comment(output)
+	return e.Explain(output)
 }

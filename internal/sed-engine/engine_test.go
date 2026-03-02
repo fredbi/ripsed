@@ -1,4 +1,4 @@
-package sed_test
+package engine_test
 
 import (
 	"bytes"
@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fredbi/ripsed/internal/sed"
+	"github.com/fredbi/ripsed/internal/sed-engine"
 )
 
 func runSed(t *testing.T, script, input string) string {
 	t.Helper()
 
-	prog, err := sed.Compile(script)
+	prog, err := engine.Compile(script)
 	if err != nil {
 		t.Fatalf("compile %q: %v", script, err)
 	}
 
 	var buf bytes.Buffer
-	engine := sed.NewEngine(prog, &buf, false)
+	eng := engine.NewEngine(prog, &buf, false)
 
-	if err := engine.Run([]io.Reader{strings.NewReader(input)}); err != nil {
+	if err := eng.Run([]io.Reader{strings.NewReader(input)}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 
@@ -30,15 +30,15 @@ func runSed(t *testing.T, script, input string) string {
 func runSedQuiet(t *testing.T, script, input string) string {
 	t.Helper()
 
-	prog, err := sed.Compile(script)
+	prog, err := engine.Compile(script)
 	if err != nil {
 		t.Fatalf("compile %q: %v", script, err)
 	}
 
 	var buf bytes.Buffer
-	engine := sed.NewEngine(prog, &buf, true)
+	eng := engine.NewEngine(prog, &buf, true)
 
-	if err := engine.Run([]io.Reader{strings.NewReader(input)}); err != nil {
+	if err := eng.Run([]io.Reader{strings.NewReader(input)}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 
@@ -425,7 +425,7 @@ func TestChangeSingleAddress(t *testing.T) {
 // --- Tests for Fix 5: w file truncation ---
 
 func TestWriteFilesMethod(t *testing.T) {
-	prog, err := sed.Compile(`s/a/b/w /tmp/test_out.txt`)
+	prog, err := engine.Compile(`s/a/b/w /tmp/test_out.txt`)
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
@@ -438,7 +438,7 @@ func TestWriteFilesMethod(t *testing.T) {
 // --- Tests for Fix 8: #n detection ---
 
 func TestHashNSetsQuiet(t *testing.T) {
-	prog, err := sed.Compile("#n\np")
+	prog, err := engine.Compile("#n\np")
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
