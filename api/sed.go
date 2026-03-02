@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	ised "github.com/fredbi/ripsed/internal/sed"
+	"github.com/fredbi/ripsed/internal/sed"
 )
 
 // ExitError is returned when a q/Q command requests a non-zero exit code.
@@ -26,6 +26,16 @@ func Quiet() Option {
 	return func(o *options) { o.quiet = true }
 }
 
+// Explain compiles a sed script and writes an annotated, commented version to output.
+func Explain(script string, output io.Writer) error {
+	prog, err := sed.Compile(script)
+	if err != nil {
+		return err
+	}
+
+	return sed.Explain(prog, output)
+}
+
 // Run compiles and executes a sed script, reading from input and writing to output.
 // The #n directive in the script is honored (enables quiet mode).
 func Run(script string, input io.Reader, output io.Writer, opts ...Option) error {
@@ -34,14 +44,14 @@ func Run(script string, input io.Reader, output io.Writer, opts ...Option) error
 		fn(&o)
 	}
 
-	prog, err := ised.Compile(script)
+	prog, err := sed.Compile(script)
 	if err != nil {
 		return err
 	}
 
 	quiet := o.quiet || prog.HashN
 
-	engine := ised.NewEngine(prog, output, quiet)
+	engine := sed.NewEngine(prog, output, quiet)
 	if err := engine.Run([]io.Reader{input}); err != nil {
 		return err
 	}

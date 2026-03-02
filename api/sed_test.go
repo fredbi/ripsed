@@ -9,6 +9,29 @@ import (
 	"github.com/fredbi/ripsed/api"
 )
 
+func TestExplain(t *testing.T) {
+	var out bytes.Buffer
+	err := api.Explain(`s/hello/world/g`, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "substitute") {
+		t.Errorf("expected annotated output containing 'substitute', got %q", got)
+	}
+	if !strings.Contains(got, "globally") {
+		t.Errorf("expected annotated output containing 'globally', got %q", got)
+	}
+}
+
+func TestExplainInvalidScript(t *testing.T) {
+	var out bytes.Buffer
+	err := api.Explain(`s/unterminated`, &out)
+	if err == nil {
+		t.Fatal("expected compile error, got nil")
+	}
+}
+
 func TestRunSubstitution(t *testing.T) {
 	var out bytes.Buffer
 	err := api.Run(`s/hello/world/`, strings.NewReader("hello\n"), &out)

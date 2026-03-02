@@ -447,6 +447,141 @@ func TestHashNSetsQuiet(t *testing.T) {
 	}
 }
 
+// --- Long-form command names ---
+
+func TestLongFormSubstitute(t *testing.T) {
+	got := runSed(t, `substitute/hello/world/`, "hello\n")
+	if got != "world\n" {
+		t.Errorf("got %q, want %q", got, "world\n")
+	}
+}
+
+func TestLongFormSubstAlias(t *testing.T) {
+	got := runSed(t, `subst/a/b/g`, "aaa\n")
+	if got != "bbb\n" {
+		t.Errorf("got %q, want %q", got, "bbb\n")
+	}
+}
+
+func TestLongFormTransliterate(t *testing.T) {
+	got := runSed(t, `transliterate/abc/ABC/`, "abcdef\n")
+	if got != "ABCdef\n" {
+		t.Errorf("got %q, want %q", got, "ABCdef\n")
+	}
+}
+
+func TestLongFormTrAlias(t *testing.T) {
+	got := runSed(t, `tr/ab/AB/`, "ab\n")
+	if got != "AB\n" {
+		t.Errorf("got %q, want %q", got, "AB\n")
+	}
+}
+
+func TestLongFormDelete(t *testing.T) {
+	got := runSed(t, `/b/delete`, "a\nb\nc\n")
+	if got != "a\nc\n" {
+		t.Errorf("got %q, want %q", got, "a\nc\n")
+	}
+}
+
+func TestLongFormDelAlias(t *testing.T) {
+	got := runSed(t, `2del`, "a\nb\nc\n")
+	if got != "a\nc\n" {
+		t.Errorf("got %q, want %q", got, "a\nc\n")
+	}
+}
+
+func TestLongFormPrint(t *testing.T) {
+	got := runSedQuiet(t, `/b/print`, "a\nb\nc\n")
+	if got != "b\n" {
+		t.Errorf("got %q, want %q", got, "b\n")
+	}
+}
+
+func TestLongFormQuit(t *testing.T) {
+	got := runSed(t, `2quit`, "a\nb\nc\n")
+	if got != "a\nb\n" {
+		t.Errorf("got %q, want %q", got, "a\nb\n")
+	}
+}
+
+func TestLongFormAppendInsertChange(t *testing.T) {
+	got := runSed(t, "1append after", "first\nsecond\n")
+	if got != "first\nafter\nsecond\n" {
+		t.Errorf("append: got %q", got)
+	}
+
+	got = runSed(t, "2insert before", "first\nsecond\n")
+	if got != "first\nbefore\nsecond\n" {
+		t.Errorf("insert: got %q", got)
+	}
+
+	got = runSed(t, "2change replaced", "first\nsecond\nthird\n")
+	if got != "first\nreplaced\nthird\n" {
+		t.Errorf("change: got %q", got)
+	}
+}
+
+func TestLongFormHoldExchange(t *testing.T) {
+	// Same as TestHoldSpaceReverse but with long forms: 1!get_hold_append;hold;$!delete
+	got := runSed(t, "1!get_hold_append;hold;$!delete", "a\nb\nc\n")
+	if got != "c\nb\na\n" {
+		t.Errorf("got %q, want %q", got, "c\nb\na\n")
+	}
+}
+
+func TestLongFormBranchWithLabel(t *testing.T) {
+	got := runSed(t, "branch end;print;label end", "hello\n")
+	if got != "hello\n" {
+		t.Errorf("got %q, want %q", got, "hello\n")
+	}
+}
+
+func TestLongFormMixedWithShort(t *testing.T) {
+	// Mix short and long forms in the same script
+	got := runSed(t, `substitute/a/A/;d`, "abc\nxyz\n")
+	if got != "" {
+		t.Errorf("got %q, want %q", got, "")
+	}
+}
+
+func TestLongFormZap(t *testing.T) {
+	got := runSed(t, "1zap", "hello\nworld\n")
+	if got != "\nworld\n" {
+		t.Errorf("got %q, want %q", got, "\nworld\n")
+	}
+}
+
+func TestLongFormExchange(t *testing.T) {
+	got := runSed(t, "hold;substitute/a/b/;exchange", "a\n")
+	if got != "a\n" {
+		t.Errorf("got %q, want %q", got, "a\n")
+	}
+}
+
+func TestLongFormLineNumber(t *testing.T) {
+	got := runSed(t, "line_number", "a\nb\n")
+	if got != "1\na\n2\nb\n" {
+		t.Errorf("got %q, want %q", got, "1\na\n2\nb\n")
+	}
+}
+
+func TestShortFormStillWorks(t *testing.T) {
+	// Verify single-char commands haven't regressed
+	got := runSed(t, `s/a/b/;d`, "abc\n")
+	if got != "" {
+		t.Errorf("got %q, want %q", got, "")
+	}
+}
+
+func TestShortBranchWithLabel(t *testing.T) {
+	// "b end" should still work as branch to label "end"
+	got := runSed(t, "b end;p;:end", "hello\n")
+	if got != "hello\n" {
+		t.Errorf("got %q, want %q", got, "hello\n")
+	}
+}
+
 // --- Additional edge cases ---
 
 func TestNextAppendAtEOF(t *testing.T) {
