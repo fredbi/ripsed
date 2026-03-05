@@ -4,6 +4,20 @@ A modernized `sed` clone in Go, powered by RE2 regular expressions.
 
 Inspired by `ripgrep`: keep things fast, predictable, and free of legacy quirks.
 
+> [!NOTE]
+>
+> My relationship with `sed` dates back to the early 90's, when I first met UNIX.
+>
+> This project puts to an end about 30 years of a love-hate relationship:
+> `ripsed` keeps what I'd always loved with `sed` (the fast, one-liner powerful regexp),
+> and drops what has always felt bad (the multiple ERE/BRE/POSIX regexps, the unreadable
+> `sed` programs that have always looked undistinguishable from magic).
+>
+> I wanted it to be implemented in my favorite language, `go`, and to be able to run
+> `sed` programs (or more palatable `ripsed` programs) from go programs too.
+>
+> All this without compromising on performance. So R.I.P sed. I've always loved you.
+
 ## Features
 
 - Full RE2 regexp engine (no PCRE/backtracking surprises, no BRE/ERE/POSIX headache)
@@ -12,7 +26,7 @@ Inspired by `ripgrep`: keep things fast, predictable, and free of legacy quirks.
 - Long-form command names for readable scripts (`substitute`, `delete`, `branch`, ...)
 - Script explainer: annotate any sed script with comments describing what each command does
 - Usable as a Go library or CLI
-- Lean dependencies: only `golang.org/x/term` beyond stdlib
+- Lean dependencies: only `golang.org/x/term` and `github.com/coregx/coregex` beyond stdlib.
 
 ## Installation
 
